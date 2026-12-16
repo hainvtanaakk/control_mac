@@ -622,3 +622,30 @@ def test_push_to_talk_over_the_cap_says_so_and_sends_nothing(monkeypatch):
 
     asyncio.run(run())
     assert sent == []
+
+
+def test_new_text_request_replaces_the_running_task(monkeypatch):
+    """A request typed (or said after "OK Mac") while a task runs stops that
+    task and starts the new one, instead of the bad_event "busy" refusal."""
+    never = asyncio.Event()
+
+    class Planner(FakeProvider):
+        async def stream(self, *a, **kw):
+            await never.wait()  # the first task stays busy until stopped
+            yield 'done "ok"'
+
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Planner())
+
+    async def run():
+        async with client() as (ws, s):
+            await send(ws, "input.text.append", text="summarize this page")
+            await until(ws, "task.updated", title="summarize this page", state="active")
+            assert s.turn_busy()
+            await send(ws, "input.text.append", text="reply to the last email")
+            await until(ws, "task.updated", title="reply to the last email", state="active")
+            assert s.current is not None and s.tasks.get(s.current).title == "reply to the last email"
+            await send(ws, "input.text.append", text="stop")
+            await until(ws, "computer.label.updated", label="Paused")
+            assert not s.turn_busy()
+
+    asyncio.run(run())

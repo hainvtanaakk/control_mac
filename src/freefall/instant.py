@@ -1,6 +1,8 @@
 """Instant commands: a small English grammar matched before any model call.
 
     open <app or folder>       -> open "<name>"
+    close|quit|exit <app>      -> open "<name>", press cmd+q   (alt+f4 on Windows and Linux)
+                                  (closing the window alone leaves a Mac app running)
     scroll up|down [N]         -> scroll X Y 0 DY   (N notches of 3 lines, default 3)
     scroll down a [full] page | page down | scroll up 2 pages | half a page
                                -> scroll X Y 0 DY   (a page is 85% of the frame height)
@@ -75,8 +77,8 @@ class InstantError(ValueError):
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | scroll | press | click | type | repeat
-    text: str = ""  # open: the name; type: the text
+    kind: str  # open | quit | scroll | press | click | type | repeat
+    text: str = ""  # open, quit: the name; type: the text
     keys: tuple[str, ...] = ()
     dx: int = 0
     dy: int = 0
@@ -100,6 +102,26 @@ def _quoted(s: str) -> str | None:
     if len(s) >= 2 and s[0] == "“" and s[-1] == "”":
         return s[1:-1]
     return None
+
+
+# "close the tab", "close this window": not an app to quit (the model handles them).
+_NOT_APPS = {"tab", "tabs", "window", "windows", "it", "this", "that", "all", "everything", "page", "dialog", "popup"}
+
+
+def _app_name(rest: str) -> str | None:
+    """`Mail`, `the Mail app`, `Safari application` -> the app name, or None."""
+    name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
+    name = re.sub(r"\s+(app|application)$", "", name, flags=re.I).strip()
+    if (
+        not name
+        or len(name) > MAX_OPEN_CHARS
+        or len(name.split()) > 4
+        or not _OPEN_NAME.match(name)
+        or _ARTICLE.match(name)
+        or _TASKY.search(name)
+    ):
+        return None
+    return name
 
 
 def match(
@@ -138,6 +160,13 @@ def match(
         if not body or len(body) > MAX_TYPE_CHARS or "\n" in body or not body.isprintable():
             return None
         return Intent("type", text=body)
+
+    if verb in ("close", "quit", "exit") and rest:
+        name = _app_name(rest)
+        if name is None or name.lower() in _NOT_APPS:
+            return None
+        quit_keys = ("cmd", "q") if resolve_platform(platform) == "macos" else ("alt", "f4")
+        return Intent("quit", text=name, keys=quit_keys)
 
     if verb == "open" and rest:
         name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
@@ -263,6 +292,9 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return ["type " + quote(intent.text)]
     if k == "open":
         return ["open " + quote(intent.text)]
+    if k == "quit":
+        # Bring the app forward first, so the quit shortcut reaches it and no other app.
+        return ["open " + quote(intent.text), "press " + "+".join(intent.keys)]
     if k == "click":
         if pointer is None:
             raise InstantError(

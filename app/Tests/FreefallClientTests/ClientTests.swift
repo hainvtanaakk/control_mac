@@ -57,6 +57,36 @@ import Testing
         #expect(!out.ok && out.error?.hasPrefix("bad_command") == true)
     }
 
+    @Test func cmdQQuitsTheTargetAppWithoutPostingKeys() {
+        guard let finder = Apps.find("com.apple.finder")?.processIdentifier else { return }
+        let poster = RecordingPoster()
+        let e = Executor(mode: .background, targetApp: "com.apple.finder", poster: poster)
+        var quit: [pid_t] = []
+        e.performQuit = { quit.append($0); return true }
+        let out = e.execute(.press(keys: ["cmd", "q"]), mapping: nil)
+        #expect(out.ok && out.via == "workspace-quit" && quit == [finder] && poster.log.isEmpty)
+        // Dry-run never quits anything.
+        let d = Executor(mode: .dryRun, targetApp: "com.apple.finder", poster: RecordingPoster())
+        d.performQuit = { _ in Issue.record("dry-run quit"); return true }
+        #expect(d.execute(.press(keys: ["cmd", "q"]), mapping: nil).via == "dry-run")
+    }
+
+    @Test func backgroundShortcutReachesTheMenusOfTheFrontmostApp() throws {
+        // cmd+w posted to a process never reaches the app's menus: when the
+        // target is frontmost it goes through the system path, else to the process.
+        guard let finder = Apps.find("com.apple.finder")?.processIdentifier else { return }
+        let poster = RecordingPoster()
+        let e = Executor(mode: .background, targetApp: "com.apple.finder", poster: poster)
+        e.frontmostPID = { finder }
+        #expect(e.execute(.press(keys: ["cmd", "w"]), mapping: nil).ok)
+        #expect(!poster.log.isEmpty && poster.log.allSatisfy { $0.1 == .system })
+        let other = RecordingPoster()
+        let f = Executor(mode: .background, targetApp: "com.apple.finder", poster: other)
+        f.frontmostPID = { 999 }
+        #expect(f.execute(.press(keys: ["cmd", "w"]), mapping: nil).ok)
+        #expect(!other.log.isEmpty && other.log.allSatisfy { $0.1 == .process(finder) })
+    }
+
     @Test func driveTypeIntoElementNeverSendsKeysToAnotherApp() {
         // A field that takes AX focus but rejects AX text (web views, Electron),
         // while another app (pid 999) stays frontmost: no key event may be posted.

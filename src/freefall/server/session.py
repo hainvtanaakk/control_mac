@@ -510,6 +510,15 @@ class Session:
                     raise ValueError("invalid replay flag")
                 # Typed by the user, unless it is a History replay: a replayed
                 # title may be model text, so it never becomes a user task.
+                if not replay:
+                    # "stop" typed or said after "OK Mac" stops like Esc twice.
+                    if is_stop(d["text"]):
+                        await self.stop()
+                        return
+                    # The newest request wins: a request that arrives while a
+                    # task runs stops that task instead of being refused as busy.
+                    if self.turn_busy() and not self.stopping:
+                        await self.stop(notify=False)
                 await self.start(d["text"], user=not replay)
             case "client.state":
                 held = d.get("held", [])

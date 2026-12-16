@@ -61,6 +61,9 @@ from ws_test_server import socket_dir, ws_connection
         ("open the Downloads folder", "open", dict(text="Downloads")),
         ("open System Settings", "open", dict(text="System Settings")),
         ("open ~/Projects", "open", dict(text="~/Projects")),
+        ("close Mail", "quit", dict(text="Mail")),
+        ("quit the Safari app", "quit", dict(text="Safari")),
+        ("exit Notes", "quit", dict(text="Notes")),
     ],
 )
 def test_grammar_matches(text, kind, extra):
@@ -89,6 +92,10 @@ def test_grammar_matches(text, kind, extra):
         "   ",
         "type",
         "open",
+        "close",
+        "close the tab",
+        "close this window",
+        "close mail and open notes",
     ],
 )
 def test_everything_else_goes_to_the_model(text):
@@ -464,3 +471,12 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
 
     asyncio.run(run())
     assert built == ["openai:gpt-6-luna", "openai:gpt-6-luna"]
+
+
+@pytest.mark.parametrize(("platform", "chord"), [("macos", "cmd+q"), ("windows", "alt+f4")])
+def test_close_app_brings_it_forward_then_quits_it(platform, chord):
+    """Closing a Mac app's window leaves it running: "close Mail" quits it."""
+    lines = instant.plan(instant.match("close Mail", platform=platform), 640, 400)
+    assert lines == ['open "Mail"', f"press {chord}"]
+    for line in lines:
+        assert isinstance(parse_line(line, width=640, height=400), Command)

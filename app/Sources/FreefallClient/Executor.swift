@@ -205,6 +205,16 @@ public final class Executor {
         if cmd.isShow {  // points and ink: the overlay draws them, in every mode
             return ExecOutcome(ok: true, via: "overlay", postedAt: clock.now(), cursor: cursor)
         }
+        // cmd+q quits the app it is meant for through NSWorkspace, like its
+        // Quit menu item: a posted key needs Accessibility and the app's menus,
+        // and was dropped silently when either was missing.
+        if mode == .background || mode == .drive, case .press(let keys) = cmd, Self.isQuit(keys) {
+            let pid = mode == .drive ? frontmostPID() : targetPID(at: nil)
+            guard let pid, pid != ownPID else { return ExecOutcome(ok: false, error: "no_target_app", via: "none") }
+            let t = clock.now()
+            guard performQuit(pid) else { return ExecOutcome(ok: false, error: "quit_refused", via: "workspace-quit") }
+            return ExecOutcome(ok: true, via: "workspace-quit", postedAt: t, observed: ["quit": "app"])
+        }
         switch mode {
         case .guide:
             // Only guide-safe commands get here, and they plan no input
@@ -322,9 +332,15 @@ public final class Executor {
         }
 
         // Fallback: events to the process; the real pointer stays put.
+        // A shortcut with a modifier (cmd+q, cmd+w) posted to a process never
+        // reaches the app's menus, so it does nothing. When that app is already
+        // frontmost (after `open`, say), the system path reaches the same app
+        // and its menu runs; the pointer still does not move.
+        var dest: PostTarget = .process(pid)
+        if case .press(let keys) = cmd, keys.count > 1, frontmostPID() == pid { dest = .system }
         let t = clock.now()
         do {
-            try postAll(planned, to: .process(pid))
+            try postAll(planned, to: dest)
         } catch {
             return fail("\(error)")
         }
@@ -587,6 +603,17 @@ public final class Executor {
         }
         if done.wait(timeout: .now() + 5) == .timedOut { return "open_timeout" }
         return failed ? "open_failed" : nil
+    }
+
+    /// `press cmd+q`.
+    static func isQuit(_ keys: [String]) -> Bool {
+        let k = keys.map { $0.lowercased() }
+        return k.count == 2 && k.last == "q" && ["cmd", "command", "meta"].contains(k[0])
+    }
+
+    /// Asks the app to quit (it may still ask to save). Replaceable in tests.
+    public var performQuit: (pid_t) -> Bool = { pid in
+        NSRunningApplication(processIdentifier: pid)?.terminate() ?? false
     }
 
     /// With a target app, `open` may only bring that app forward.
