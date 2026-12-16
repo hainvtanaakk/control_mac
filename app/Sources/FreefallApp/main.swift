@@ -106,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // or without a key is offered the ChatGPT plan without opening Settings.
         if state.modelOffer != nil { state.checkChatGPTPlan() }
         if !state.onboarded { show("onboarding") } else { state.connect() }
+        state.updateWakeWord()  // "OK Mac", once onboarding is done
     }
 
     /// Settings > General > Run onboarding again: a fresh flow from the welcome.

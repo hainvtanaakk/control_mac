@@ -239,6 +239,7 @@ def test_run_dry_run_with_vercel_against_the_fake_gateway(offline, server, monke
             "--decider",
             "local",
             "--no-tap",
+            "--dry-run",
             "--text",
             "click Apply",
         ]

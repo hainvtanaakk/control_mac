@@ -375,6 +375,23 @@ struct SettingsView: View {
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             SpeechRecognitionSection(state: state)
+            Section(header: FormHeader("Say \"OK Mac\"")) {
+                Toggle(isOn: $state.wakeWordEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Listen for \"OK Mac\"")
+                        Text("Say \"OK Mac\", then your request, for example \"OK Mac, open Safari\". Freefall sends it when you pause. Say \"Hide Hide\" to hide the companion, \"Quit Quit\" to quit Freefall. The microphone stays open while this is on; speech is recognized on this Mac when the language allows it.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
+                }
+                Picker("Language", selection: $state.wakeWordLocale) {
+                    Text("English (US)").tag("en-US")
+                    Text("English (UK)").tag("en-GB")
+                    Text("Tiếng Việt").tag("vi-VN")
+                }
+                if let problem = state.wakeWordProblem {
+                    Text(problem).font(T.callout).foregroundStyle(P.ink2)
+                }
+            }
             Section(header: FormHeader("Spoken replies")) {
                 Toggle(isOn: $state.voiceOn) {
                     VStack(alignment: .leading, spacing: 2) {

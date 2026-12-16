@@ -173,7 +173,7 @@ final class AppState: ObservableObject {
     @Published var cursorSpeed: Theme.Buddy.Speed {
         didSet { defaults.set(cursorSpeed.rawValue, forKey: "cursorSpeed"); Theme.Buddy.speed = cursorSpeed }
     }
-    @Published var onboarded: Bool { didSet { defaults.set(onboarded, forKey: "onboarded") } }
+    @Published var onboarded: Bool { didSet { defaults.set(onboarded, forKey: "onboarded"); if onboarded != oldValue { updateWakeWord() } } }
     /// `screen` (default): the whole display goes to the model. `app`: Private
     /// mode, only `privateApp`'s windows.
     @Published var captureMode: CaptureMode { didSet { defaults.set(captureMode.rawValue, forKey: "captureMode"); captureChanged(oldValue != captureMode) } }
@@ -292,6 +292,12 @@ final class AppState: ObservableObject {
     @Published var tasks: [TaskRecord] = []
     @Published var draft = ""
     @Published var listening = false
+    /// Hands-free talk: say "OK Mac", then the request (WakeWordListener).
+    @Published var wakeWordEnabled: Bool { didSet { defaults.set(wakeWordEnabled, forKey: "wakeWord"); updateWakeWord() } }
+    /// Language of the "OK Mac" recognizer and of the request after it.
+    @Published var wakeWordLocale: String { didSet { defaults.set(wakeWordLocale, forKey: "wakeWordLocale"); updateWakeWord() } }
+    @Published var wakeWordProblem: String?
+    let wake = WakeWordListener()
     @Published var live = false
     @Published var liveDetail: String?
     /// The model that transcribes on this Mac (LocalSpeechModel id); "" = in the cloud.
@@ -363,7 +369,11 @@ final class AppState: ObservableObject {
         } else {
             companion = CompanionSettings.load(from: d)
         }
-        mode = InputMode(rawValue: d.string(forKey: "mode") ?? "") ?? .background
+        // This build always acts: a saved Dry-run choice becomes Background.
+        wakeWordEnabled = d.object(forKey: "wakeWord") as? Bool ?? true
+        wakeWordLocale = d.string(forKey: "wakeWordLocale") ?? "en-US"
+        let savedMode = InputMode(rawValue: d.string(forKey: "mode") ?? "") ?? .background
+        mode = savedMode == .dryRun ? .background : savedMode
         brainURL = d.string(forKey: "brainURL") ?? Freefall.defaultBrainURL
         provider = d.string(forKey: "provider") ?? "OpenAI"
         model = d.string(forKey: "model") ?? "gpt-6-luna"
@@ -893,6 +903,42 @@ final class AppState: ObservableObject {
             overlay.model.set(state: .listening)
         } catch {
             overlay.model.showError("Microphone unavailable")
+        }
+    }
+
+    /// Starts or stops the "OK Mac" listener to match the settings. It waits
+    /// for onboarding, so the microphone is not opened before you agree.
+    func updateWakeWord() {
+        wake.onCommand = { [weak self] text in
+            guard let self else { return }
+            wakeLog("ask \"%@\": status %@, disclosure %@", text, String(describing: self.status), self.disclosureAccepted ? "accepted" : "not accepted")
+            self.ask(text)
+        }
+        wake.onWake = { [weak self] in
+            self?.session?.stopSpeaking()
+            self?.overlay.model.set(state: .listening)
+        }
+        wake.onSleep = { [weak self] in self?.overlay.model.set(state: .idle) }
+        wake.onControl = { [weak self] control in
+            switch control {
+            case .hide: self?.showBuddy = false  // Settings > General > Show the buddy turns it back on
+            case .quit: NSApp.terminate(nil)
+            }
+        }
+        wake.onProblem = { [weak self] message in
+            self?.wakeWordProblem = message
+            self?.overlay.model.showError(message)
+        }
+        wake.isBusy = { [weak self] in
+            guard let self else { return true }
+            return self.listening || self.live
+        }
+        wakeLog("enabled %@, onboarded %@", wakeWordEnabled ? "yes" : "no", onboarded ? "yes" : "no")
+        if wakeWordEnabled && onboarded {
+            wakeWordProblem = nil
+            wake.start(locale: wakeWordLocale)
+        } else {
+            wake.stop()
         }
     }
 

@@ -30,13 +30,13 @@ struct Keycap: View {
     }
 }
 
-/// Dry-run | Background | Drive | Guide, styled like the mock (white selected segment on a sunken track).
+/// Background | Drive | Guide (Dry-run is hidden: this build always acts), styled like the mock (white selected segment on a sunken track).
 struct ModeSegments: View {
     @Binding var mode: InputMode
     var driveAllowed: Bool
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(InputMode.allCases, id: \.self) { m in
+            ForEach(InputMode.allCases.filter { $0 != .dryRun }, id: \.self) { m in
                 let disabled = m == .drive && !driveAllowed
                 Button { if !disabled { mode = m } } label: {
                     Text(m.title)

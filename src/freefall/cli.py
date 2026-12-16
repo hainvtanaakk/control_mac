@@ -982,6 +982,10 @@ def cmd_run(args) -> int:
         if local_speech.is_local(cfg.stt) and (why := local_speech.problem(cfg.stt)):
             print(f"error: {why}", file=sys.stderr)
             return 2
+    if args.live is None:  # live by default; a scripted model still runs dry
+        args.live = split_spec(cfg.provider)[0] != "fake"
+        if not args.live:
+            print(f"{cfg.provider} is a scripted model that does not look at the screen: running it as a dry run.")
     if args.live:
         if split_spec(cfg.provider)[0] == "fake":
             print(
@@ -1197,8 +1201,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     r.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     mode = r.add_mutually_exclusive_group()
-    mode.add_argument("--dry-run", action="store_true", default=True, help="print commands, inject nothing (default)")
-    mode.add_argument("--live", action="store_true", help="inject real input")
+    # This build runs live by default; --dry-run opts out.
+    mode.add_argument("--dry-run", dest="live", action="store_false", help="print commands, inject nothing")
+    mode.add_argument("--live", dest="live", action="store_true", help="inject real input (default)")
+    r.set_defaults(live=None)  # None: live by default, not asked for with --live
     r.add_argument("--yes-live", action="store_true", help="skip the interactive live-mode confirmation")
     r.add_argument("--max-turns", type=int)
     r.add_argument("--fps", type=float)

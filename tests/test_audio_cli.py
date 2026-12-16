@@ -133,7 +133,8 @@ def test_voice_pipeline_ignores_speech_when_the_decider_fails(tmp_path):
 
 def test_cli_parser_and_replay(tmp_path, capsys):
     args = build_parser().parse_args(["run", "--text", "x", "--provider", "fake:s"])
-    assert args.live is False and args.text == "x"
+    assert args.live is None and args.text == "x"  # None: live by default (fake models still run dry)
+    assert build_parser().parse_args(["run", "--text", "x", "--dry-run"]).live is False
     run = tmp_path / "r.jsonl"
     lines = [
         {"t": 0, "type": "session", "provider": "fake:s", "decider": "local", "live": False},
